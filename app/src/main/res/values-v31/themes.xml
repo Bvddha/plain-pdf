@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ startup: a plain background with no logo, so it feels instant. -->
+    <style name="Theme.PlainPdf" parent="Mid.PlainPdf">
+        <item name="android:windowSplashScreenBackground">@color/bg</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_blank</item>
+        <item name="android:windowSplashScreenAnimationDuration">0</item>
+    </style>
+
+    <style name="Theme.PlainPdf.Home">
+        <item name="android:windowBackground">@color/home_bg</item>
+        <item name="android:windowSplashScreenBackground">@color/home_bg</item>
+    </style>
+</resources>

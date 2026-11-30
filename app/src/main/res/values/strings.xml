@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Plain PDF</string>
+
+    <!-- Home -->
+    <string name="home_tagline">Opens instantly. No ads. No internet access.</string>
+    <string name="open_pdf">Open a PDF</string>
+    <string name="recent">Recent</string>
+    <string name="recent_empty">PDFs you open with the button above show up here.</string>
+    <string name="remove_from_list">Remove from list</string>
+    <string name="today">Today</string>
+    <string name="yesterday">Yesterday</string>
+    <string name="default_title">Make Plain PDF your default</string>
+    <string name="default_none">Open any PDF from My Files, pick &lt;b&gt;Plain PDF&lt;/b&gt;, then tap &lt;b&gt;Always&lt;/b&gt;. After that, every PDF opens here automatically.</string>
+    <string name="default_other">PDFs currently open in &lt;b&gt;%1$s&lt;/b&gt;. To switch: tap the button below, then &lt;b&gt;Set as default&lt;/b&gt; → &lt;b&gt;Clear defaults&lt;/b&gt;. Next time you open a PDF, pick &lt;b&gt;Plain PDF&lt;/b&gt; → &lt;b&gt;Always&lt;/b&gt;.</string>
+    <string name="default_open_files">Open My Files</string>
+    <string name="default_open_settings">Open %1$s settings</string>
+    <string name="default_is_us">✓ Plain PDF is your default PDF app</string>
+    <string name="cant_open_files">Couldn\'t find a file manager. Open a PDF from any app and choose Plain PDF.</string>
+
+    <!-- Viewer -->
+    <string name="back">Back</string>
+    <string name="more">More options</string>
+    <string name="edit">Edit</string>
+    <string name="done">Done</string>
+    <string name="save">Save</string>
+    <string name="saving">Saving…</string>
+    <string name="saved">Saved</string>
+    <string name="saved_copy">Saved a copy</string>
+    <string name="save_copy">Save a copy</string>
+    <string name="share">Share</string>
+    <string name="go_to_page">Go to page</string>
+    <string name="rotate_page">Rotate this page</string>
+    <string name="delete_page">Delete this page</string>
+    <string name="undo">Undo</string>
+    <string name="redo">Redo</string>
+    <string name="tool_pen">Pen</string>
+    <string name="tool_highlight">Highlighter</string>
+    <string name="tool_text">Text</string>
+    <string name="tool_eraser">Eraser</string>
+    <string name="tool_style">Color and size</string>
+    <string name="edit_hint">Draw with one finger · move and zoom with two</string>
+    <string name="text_hint_tap">Tap the page where you want text</string>
+    <string name="add_text">Add text</string>
+    <string name="edit_text">Edit text</string>
+    <string name="type_here">Type here</string>
+    <string name="delete">Delete</string>
+    <string name="cancel">Cancel</string>
+    <string name="ok">OK</string>
+    <string name="go">Go</string>
+    <string name="page_x_of_y">Page number (1–%1$d)</string>
+    <string name="delete_page_q">Delete page %1$d?</string>
+    <string name="delete_page_msg">You can undo this until you close the file.</string>
+    <string name="cant_delete_last">A PDF needs at least one page.</string>
+    <string name="unsaved_title">Save your changes?</string>
+    <string name="unsaved_msg">Your edits to %1$s haven\'t been saved yet.</string>
+    <string name="dont_save">Don\'t save</string>
+    <string name="readonly_title">Can\'t save over this file</string>
+    <string name="readonly_msg">The app that opened this PDF only allowed reading it. Save your changes as a copy instead?</string>
+    <string name="save_failed">Couldn\'t save</string>
+    <string name="password_title">Password protected</string>
+    <string name="password_msg">Enter the password to open this PDF.</string>
+    <string name="password_wrong">Wrong password. Try again.</string>
+    <string name="password">Password</string>
+    <string name="open">Open</string>
+    <string name="close">Close</string>
+    <string name="err_no_file">No PDF to show.</string>
+    <string name="err_open">Couldn\'t open this file. It may be damaged, not a PDF, or no longer available.</string>
+    <string name="err_password_unsupported">This PDF is password protected. Opening protected PDFs needs Android 15 or newer.</string>
+    <string name="removed_password">Saved. Note: the password protection was removed.</string>
+    <string name="edited_suffix">(edited)</string>
+</resources>

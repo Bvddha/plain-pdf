@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <app.plainpdf.PdfView
+        android:id="@+id/pdf"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <LinearLayout
+        android:id="@+id/message_box"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:padding="32dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/message"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:maxWidth="420dp"
+            android:textColor="@color/on_surface"
+            android:textSize="17sp" />
+
+        <TextView
+            android:id="@+id/message_button"
+            style="@style/Pill"
+            android:layout_marginTop="20dp"
+            android:background="@drawable/pill_filled"
+            android:text="@string/close"
+            android:textColor="@color/on_accent" />
+    </LinearLayout>
+
+    <ProgressBar
+        android:id="@+id/spinner"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_gravity="center"
+        android:indeterminate="true"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/top_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:background="@drawable/bar_bg"
+        android:elevation="3dp"
+        android:gravity="center_vertical"
+        android:minHeight="56dp"
+        android:orientation="horizontal"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp">
+
+        <ImageButton
+            android:id="@+id/back"
+            style="@style/BarIcon"
+            android:contentDescription="@string/back"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            android:id="@+id/title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:ellipsize="middle"
+            android:singleLine="true"
+            android:textColor="@color/on_surface"
+            android:textSize="17sp" />
+
+        <TextView
+            android:id="@+id/save"
+            style="@style/Pill"
+            android:background="@drawable/pill_filled"
+            android:text="@string/save"
+            android:textColor="@color/on_accent"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/edit"
+            style="@style/Pill"
+            android:background="@drawable/pill_outline"
+            android:text="@string/edit"
+            android:textColor="@color/on_surface" />
+
+        <ImageButton
+            android:id="@+id/more"
+            style="@style/BarIcon"
+            android:contentDescription="@string/more"
+            android:src="@drawable/ic_more" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/hint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:background="@drawable/hint_bg"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="9dp"
+        android:textColor="#FFFFFFFF"
+        android:textSize="14sp"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/edit_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="@drawable/bar_bg"
+        android:elevation="6dp"
+        android:visibility="gone">
+
+        <app.plainpdf.MaxWidthLayout
+            android:id="@+id/edit_bar_inner"
+            android:layout_width="match_parent"
+            android:layout_height="64dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="6dp"
+            app:maxContentWidth="520dp">
+
+            <ImageButton
+                android:id="@+id/tool_pen"
+                style="@style/ToolButton"
+                android:contentDescription="@string/tool_pen"
+                android:src="@drawable/ic_pen" />
+
+            <ImageButton
+                android:id="@+id/tool_highlight"
+                style="@style/ToolButton"
+                android:contentDescription="@string/tool_highlight"
+                android:src="@drawable/ic_highlight" />
+
+            <ImageButton
+                android:id="@+id/tool_text"
+                style="@style/ToolButton"
+                android:contentDescription="@string/tool_text"
+                android:src="@drawable/ic_text" />
+
+            <ImageButton
+                android:id="@+id/tool_eraser"
+                style="@style/ToolButton"
+                android:contentDescription="@string/tool_eraser"
+                android:src="@drawable/ic_eraser" />
+
+            <app.plainpdf.ColorDot
+                android:id="@+id/tool_style"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_marginHorizontal="2dp"
+                android:layout_weight="1"
+                android:background="@drawable/tool_bg"
+                android:contentDescription="@string/tool_style" />
+
+            <View
+                android:layout_width="1dp"
+                android:layout_height="28dp"
+                android:layout_marginHorizontal="4dp"
+                android:background="@color/outline" />
+
+            <ImageButton
+                android:id="@+id/undo"
+                style="@style/ToolButton"
+                android:contentDescription="@string/undo"
+                android:src="@drawable/ic_undo" />
+
+            <ImageButton
+                android:id="@+id/redo"
+                style="@style/ToolButton"
+                android:contentDescription="@string/redo"
+                android:src="@drawable/ic_redo" />
+        </app.plainpdf.MaxWidthLayout>
+    </LinearLayout>
+</FrameLayout>
