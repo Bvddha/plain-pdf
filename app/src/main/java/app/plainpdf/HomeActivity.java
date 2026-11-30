@@ -6,8 +6,8 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
-import android.graphics.Insets;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.Html;
@@ -15,7 +15,6 @@ import android.text.TextUtils;
 import android.text.format.DateUtils;
 import android.view.Gravity;
 import android.view.View;
-import android.view.WindowInsets;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
@@ -28,7 +27,13 @@ import java.util.List;
 /** Shown when you open the app from its icon: open a file, recent files, default-app help. */
 public final class HomeActivity extends Activity {
     private static final int REQ_OPEN = 1;
-    private static final String MY_FILES = "com.sec.android.app.myfiles";
+    /** File manager apps to suggest, in order: Samsung My Files, Google Files, the system one. */
+    private static final String[] FILE_APPS = {
+            "com.sec.android.app.myfiles",
+            "com.google.android.apps.nbu.files",
+            "com.google.android.documentsui",
+            "com.android.documentsui",
+    };
 
     private LinearLayout recents;
     private View recentsEmpty;
@@ -37,7 +42,7 @@ public final class HomeActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setDecorFitsSystemWindows(false);
+        Compat.edgeToEdge(getWindow());
         setContentView(R.layout.activity_home);
         dp = getResources().getDisplayMetrics().density;
         recents = findViewById(R.id.recents);
@@ -47,10 +52,10 @@ public final class HomeActivity extends Activity {
         ScrollView scroll = findViewById(R.id.scroll);
         MaxWidthLayout column = findViewById(R.id.column);
         scroll.setOnApplyWindowInsetsListener((v, insets) -> {
-            Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            Compat.Bars bars = Compat.visibleInsets(insets);
             v.setPadding(0, bars.top, 0, bars.bottom);
             column.setSideInsets(bars.left, bars.right);
-            return WindowInsets.CONSUMED;
+            return Compat.consumed(insets);
         });
     }
 
@@ -134,14 +139,21 @@ public final class HomeActivity extends Activity {
 
         if (defPkg == null) {
             // Nothing is the default: Android will ask which app to use.
-            text.setText(Html.fromHtml(getString(R.string.default_none), Html.FROM_HTML_MODE_COMPACT));
-            button.setText(R.string.default_open_files);
+            String files = fileManagerName();
+            String where = files != null ? "<b>" + TextUtils.htmlEncode(files) + "</b>"
+                    : getString(R.string.your_file_manager);
+            text.setText(Html.fromHtml(getString(R.string.default_none, where), Html.FROM_HTML_MODE_COMPACT));
+            button.setText(files != null ? getString(R.string.default_open_named, files)
+                    : getString(R.string.default_open_files));
             button.setOnClickListener(v -> openFileManager());
         } else {
             final String pkg = defPkg;
             CharSequence label = def.loadLabel(pm);
             String name = label == null ? pkg : label.toString();
-            text.setText(Html.fromHtml(getString(R.string.default_other, TextUtils.htmlEncode(name)),
+            // Samsung calls the setting "Set as default"; most other phones "Open by default".
+            String steps = getString("samsung".equalsIgnoreCase(Build.MANUFACTURER)
+                    ? R.string.clear_steps_samsung : R.string.clear_steps_other);
+            text.setText(Html.fromHtml(getString(R.string.default_other, TextUtils.htmlEncode(name), steps),
                     Html.FROM_HTML_MODE_COMPACT));
             button.setText(getString(R.string.default_open_settings, name));
             button.setOnClickListener(v -> {
@@ -154,8 +166,29 @@ public final class HomeActivity extends Activity {
         }
     }
 
+    private String fileManagerPackage() {
+        PackageManager pm = getPackageManager();
+        for (String p : FILE_APPS) {
+            if (pm.getLaunchIntentForPackage(p) != null) return p;
+        }
+        return null;
+    }
+
+    /** The name of the phone's file manager as shown on the home screen, if we know it. */
+    private String fileManagerName() {
+        String p = fileManagerPackage();
+        if (p == null) return null;
+        try {
+            PackageManager pm = getPackageManager();
+            return pm.getApplicationLabel(pm.getApplicationInfo(p, 0)).toString();
+        } catch (PackageManager.NameNotFoundException e) {
+            return null;
+        }
+    }
+
     private void openFileManager() {
-        Intent launch = getPackageManager().getLaunchIntentForPackage(MY_FILES);
+        String p = fileManagerPackage();
+        Intent launch = p != null ? getPackageManager().getLaunchIntentForPackage(p) : null;
         try {
             if (launch != null) {
                 startActivity(launch);

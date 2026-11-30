@@ -90,6 +90,7 @@ final class Session implements RenderWorker.Callback {
     int viewPage;
     float viewFrac;
     float viewZoom = 1f;
+    boolean viewFit = true;
 
     boolean saving;
     boolean finishAfterSave;
@@ -117,7 +118,7 @@ final class Session implements RenderWorker.Callback {
             }
         };
 
-        worker = new RenderWorker(resolver, workDir, this);
+        worker = new RenderWorker(app, workDir, this);
         worker.open(uri, null, startPage);
         // Looked up in parallel so it never delays the first page.
         IO.execute(() -> {

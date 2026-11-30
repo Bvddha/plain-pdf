@@ -18,10 +18,10 @@ android {
 
     defaultConfig {
         applicationId = "app.plainpdf"
-        minSdk = 30
+        minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     signingConfigs {
@@ -52,6 +52,11 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        // The compatibility tests load several Android versions; give them room.
+        unitTests.all {
+            it.maxHeapSize = "4g"
+            it.forkEvery = 1
+        }
     }
 
     packaging {

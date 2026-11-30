@@ -3,7 +3,6 @@ package app.plainpdf;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Bitmap;
-import android.graphics.BlendMode;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.DashPathEffect;
@@ -15,6 +14,8 @@ import android.graphics.RectF;
 import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.GestureDetector;
+import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
@@ -53,9 +54,7 @@ public final class PdfView extends View {
     static final int TOOL_TEXT = 3;
     static final int TOOL_ERASER = 4;
 
-    private static final float MIN_ZOOM = 0.5f;
     private static final float MAX_ZOOM = 8f;
-    private static final int MAX_BITMAP_SIDE = 4096;
 
     private static final int OWNER_NAV = 0;
     private static final int OWNER_DRAW = 1;
@@ -79,8 +78,10 @@ public final class PdfView extends View {
     private int pendingAnchorPage = -1;
     private float pendingAnchorFrac;
 
-    // viewport
+    // viewport. zoom 1 = page width fills the view; "fit" = whole page visible.
     private float zoom = 1f;
+    private boolean fitMode = true;
+    private int maxBitmapSide = 4096;
     private float sx, sy;
     private float padTop, padBottom;
 
@@ -205,6 +206,7 @@ public final class PdfView extends View {
         this.host = host;
         if (session.viewValid) {
             zoom = session.viewZoom;
+            fitMode = session.viewFit;
             pendingAnchorPage = session.viewPage;
             pendingAnchorFrac = session.viewFrac;
         } else {
@@ -225,6 +227,7 @@ public final class PdfView extends View {
         s.viewPage = k;
         s.viewFrac = (dy - top[k]) / (hgt[k] + gap);
         s.viewZoom = zoom;
+        s.viewFit = fitMode;
     }
 
     void setContentPadding(float topPx, float bottomPx) {
@@ -346,6 +349,8 @@ public final class PdfView extends View {
 
         if (anchorK >= 0 && n > 0) {
             anchorK = Math.min(anchorK, n - 1);
+            // Show the whole page; re-fit after folding/unfolding or rotating.
+            if (fitMode) zoom = fitZoomFor(anchorK);
             sy = (top[anchorK] + anchorFrac * (hgt[anchorK] + gap) - margin) * zoom;
         }
         sx = xFrac * maxScrollX();
@@ -456,12 +461,15 @@ public final class PdfView extends View {
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        if (w != laidOutW) layoutDirty = true;
+        layoutDirty = true;
     }
 
     @Override
     protected void onDraw(Canvas c) {
         if (!ready()) return;
+        if (c.isHardwareAccelerated()) {
+            maxBitmapSide = Math.min(4096, Math.min(c.getMaximumBitmapWidth(), c.getMaximumBitmapHeight()));
+        }
         ensureLayout();
         if (top.length == 0) return;
         int first = pageAtDocY(toDocY(0));
@@ -541,12 +549,8 @@ public final class PdfView extends View {
     private void setInkPaint(int kind, int color, float width) {
         inkPaint.setColor(color);
         inkPaint.setStrokeWidth(width);
-        if (kind == Ink.HIGHLIGHT) {
-            inkPaint.setAlpha(Math.round(255 * PdfExporter.HIGHLIGHT_ALPHA));
-            inkPaint.setBlendMode(BlendMode.MULTIPLY);
-        } else {
-            inkPaint.setBlendMode(null);
-        }
+        if (kind == Ink.HIGHLIGHT) inkPaint.setAlpha(Math.round(255 * PdfExporter.HIGHLIGHT_ALPHA));
+        Compat.setHighlighterBlend(inkPaint, kind == Ink.HIGHLIGHT);
     }
 
     private void drawAnnot(Canvas c, Annot a) {
@@ -649,23 +653,24 @@ public final class PdfView extends View {
         int n = top.length;
         ArrayList<RenderWorker.Job> jobs = new ArrayList<>();
         int center = Math.max(first, Math.min(last, currentPage()));
-        for (int d = 0; d <= Math.max(center - first, last - center); d++) {
-            if (center - d >= first) addBase(jobs, center - d);
-            if (d > 0 && center + d <= last) addBase(jobs, center + d);
-        }
         boolean idle = !touching && !scaling && scroller.isFinished()
                 && (zoomAnim == null || !zoomAnim.isRunning());
+        for (int d = 0; d <= Math.max(center - first, last - center); d++) {
+            if (center - d >= first) addBase(jobs, center - d, idle);
+            if (d > 0 && center + d <= last) addBase(jobs, center + d, idle);
+        }
         if (zoom <= 1.05f) {
             patches.clear();
         } else if (idle) {
             for (int k = first; k <= last; k++) addPatch(jobs, k);
         }
         // Prefetch neighbours if there's memory room.
-        long pageBytes = (long) availW * 4L * (long) (hgt[center]);
+        float rz = renderZoom();
+        long pageBytes = (long) (availW * rz) * 4L * (long) (hgt[center] * rz);
         int room = (int) (s.cacheBudget / Math.max(1, pageBytes)) - (last - first + 1) - 1;
-        if (room > 0 && last + 1 < n) { addBase(jobs, last + 1); room--; }
-        if (room > 0 && first - 1 >= 0) { addBase(jobs, first - 1); room--; }
-        if (room > 0 && last + 2 < n) addBase(jobs, last + 2);
+        if (room > 0 && last + 1 < n) { addBase(jobs, last + 1, idle); room--; }
+        if (room > 0 && first - 1 >= 0) { addBase(jobs, first - 1, idle); room--; }
+        if (room > 0 && last + 2 < n) addBase(jobs, last + 2, idle);
 
         StringBuilder key = new StringBuilder();
         for (RenderWorker.Job j : jobs) key.append(j.key).append('|');
@@ -676,20 +681,26 @@ public final class PdfView extends View {
         }
     }
 
-    private void addBase(List<RenderWorker.Job> jobs, int k) {
+    /** Pages are rendered at the size they're shown (up to page-width); closer zoom uses patches. */
+    private float renderZoom() {
+        return Math.min(1f, zoom);
+    }
+
+    private void addBase(List<RenderWorker.Job> jobs, int k, boolean idle) {
         if (k < 0 || k >= top.length) return;
         int o = s.doc.order.get(k);
         float w = s.pw[o], h = s.ph[o];
-        float scale = availW / Math.max(1f, rotW(o));
-        if (w * scale > MAX_BITMAP_SIDE || h * scale > MAX_BITMAP_SIDE) {
-            scale = Math.min(MAX_BITMAP_SIDE / w, MAX_BITMAP_SIDE / h);
+        float scale = availW / Math.max(1f, rotW(o)) * renderZoom();
+        if (w * scale > maxBitmapSide || h * scale > maxBitmapSide) {
+            scale = Math.min(maxBitmapSide / w, maxBitmapSide / h);
         }
         int bw = Math.max(1, Math.round(w * scale));
         int bh = Math.max(1, Math.round(h * scale));
         Bitmap b = s.cache.get(o);
-        if (b != null && Math.abs(b.getWidth() - bw) <= bw * 0.1f + 1
-                && Math.abs(b.getHeight() / (float) b.getWidth() - h / w) < 0.02f) {
-            return;
+        if (b != null && Math.abs(b.getHeight() / (float) b.getWidth() - h / w) < 0.02f) {
+            // Keep what we have while the user is still moving, unless it's far off.
+            if (!idle && b.getWidth() >= bw * 0.5f) return;
+            if (b.getWidth() >= bw * 0.9f && b.getWidth() <= bw * 2f + 1) return;
         }
         Matrix m = new Matrix();
         m.setScale(bw / w, bh / h);
@@ -735,8 +746,56 @@ public final class PdfView extends View {
         fastUntil = now + 1500;
     }
 
+    /** Zoom that shows all of page k (never wider than the view). */
+    private float fitZoomFor(int k) {
+        if (k < 0 || k >= hgt.length || getHeight() <= 0) return 1f;
+        float contentH = getHeight() - padTop - padBottom;
+        float z = contentH / (hgt[k] + 2 * margin);
+        return Math.max(0.1f, Math.min(1f, z));
+    }
+
+    private float minZoom() {
+        return Math.max(0.1f, Math.min(0.5f, fitZoomFor(currentPage()) * 0.75f));
+    }
+
+    /** Zoom so the current page fits the screen. */
+    void fitPage() {
+        if (top.length > 0) animateToFit(currentPage());
+    }
+
+    private void animateToFit(int k) {
+        k = Math.max(0, Math.min(top.length - 1, k));
+        final float z0 = zoom, sx0 = sx, sy0 = sy;
+        final float z1 = fitZoomFor(k);
+        final float sy1 = (top[k] - margin) * z1;
+        fitMode = true;
+        if (zoomAnim != null) zoomAnim.cancel();
+        scroller.forceFinished(true);
+        zoomAnim = ValueAnimator.ofFloat(0f, 1f);
+        zoomAnim.setDuration(240);
+        zoomAnim.setInterpolator(new DecelerateInterpolator());
+        zoomAnim.addUpdateListener(a -> {
+            float f = (float) a.getAnimatedValue();
+            zoom = z0 + (z1 - z0) * f;
+            sx = sx0 * (1 - f);
+            sy = sy0 + (sy1 - sy0) * f;
+            clampScroll();
+            patchGen++;
+            invalidate();
+        });
+        zoomAnim.start();
+    }
+
+    /** After a pinch: if it ended close to "whole page", settle exactly there. */
+    private void snapToFitIfClose() {
+        if (top.length == 0) return;
+        int k = currentPage();
+        float fit = fitZoomFor(k);
+        if (Math.abs(zoom / fit - 1f) < 0.08f) animateToFit(k);
+    }
+
     private void zoomAround(float fx, float fy, float z) {
-        z = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
+        z = Math.max(minZoom(), Math.min(MAX_ZOOM, z));
         if (z == zoom) return;
         float dx = toDocX(fx), dy = toDocY(fy);
         zoom = z;
@@ -824,8 +883,16 @@ public final class PdfView extends View {
         @Override
         public boolean onDoubleTap(MotionEvent e) {
             if (tool != TOOL_NONE) return false;
-            float target = zoom < 1.5f ? 2.5f : 1f;
-            animateZoom(target, e.getX(), e.getY());
+            int k = pageAt(e.getX(), e.getY());
+            if (k < 0) k = currentPage();
+            float fit = fitZoomFor(k);
+            if (zoom > fit * 1.05f) {
+                animateToFit(k);
+            } else {
+                // Zoom in: to page width if the page is shown much smaller, else 2.2x.
+                fitMode = false;
+                animateZoom(Math.max(1f, fit * 2.2f), e.getX(), e.getY());
+            }
             return true;
         }
     }
@@ -839,6 +906,7 @@ public final class PdfView extends View {
 
         @Override
         public boolean onScale(ScaleGestureDetector d) {
+            fitMode = false;
             zoomAround(d.getFocusX(), d.getFocusY(), zoom * d.getScaleFactor());
             return true;
         }
@@ -846,8 +914,98 @@ public final class PdfView extends View {
         @Override
         public void onScaleEnd(ScaleGestureDetector d) {
             scaling = false;
+            snapToFitIfClose();
             invalidate();
         }
+    }
+
+    // ---- mouse & keyboard (tablets, Chromebooks, Samsung DeX) ----------------------
+
+    @Override
+    public boolean onGenericMotionEvent(MotionEvent e) {
+        if (ready() && top.length > 0 && e.getActionMasked() == MotionEvent.ACTION_SCROLL
+                && (e.getSource() & InputDevice.SOURCE_CLASS_POINTER) != 0) {
+            float v = e.getAxisValue(MotionEvent.AXIS_VSCROLL);
+            float h = e.getAxisValue(MotionEvent.AXIS_HSCROLL);
+            if ((e.getMetaState() & KeyEvent.META_CTRL_ON) != 0) {
+                if (v != 0) {
+                    fitMode = false;
+                    zoomAround(e.getX(), e.getY(), zoom * (v > 0 ? 1.15f : 1f / 1.15f));
+                }
+            } else {
+                scrollByPx(-h * 64 * dp, -v * 64 * dp);
+            }
+            return true;
+        }
+        return super.onGenericMotionEvent(e);
+    }
+
+    boolean handleKey(int keyCode, KeyEvent e) {
+        if (!ready() || top.length == 0) return false;
+        float screen = Math.max(48 * dp, getHeight() - padTop - padBottom - 48 * dp);
+        float line = 64 * dp;
+        boolean ctrl = e.isCtrlPressed();
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_PAGE_DOWN:
+                smoothScroll(0, screen);
+                return true;
+            case KeyEvent.KEYCODE_PAGE_UP:
+                smoothScroll(0, -screen);
+                return true;
+            case KeyEvent.KEYCODE_SPACE:
+                smoothScroll(0, e.isShiftPressed() ? -screen : screen);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+                smoothScroll(0, line);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_UP:
+                smoothScroll(0, -line);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                smoothScroll(line, 0);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+                smoothScroll(-line, 0);
+                return true;
+            case KeyEvent.KEYCODE_MOVE_HOME:
+                smoothScroll(0, -sy);
+                return true;
+            case KeyEvent.KEYCODE_MOVE_END:
+                smoothScroll(0, maxScrollY() - sy);
+                return true;
+            case KeyEvent.KEYCODE_PLUS:
+            case KeyEvent.KEYCODE_EQUALS:
+            case KeyEvent.KEYCODE_NUMPAD_ADD:
+            case KeyEvent.KEYCODE_ZOOM_IN:
+                if (!ctrl && keyCode != KeyEvent.KEYCODE_ZOOM_IN) return false;
+                fitMode = false;
+                animateZoom(Math.min(MAX_ZOOM, zoom * 1.25f), getWidth() / 2f, getHeight() / 2f);
+                return true;
+            case KeyEvent.KEYCODE_MINUS:
+            case KeyEvent.KEYCODE_NUMPAD_SUBTRACT:
+            case KeyEvent.KEYCODE_ZOOM_OUT:
+                if (!ctrl && keyCode != KeyEvent.KEYCODE_ZOOM_OUT) return false;
+                fitMode = false;
+                animateZoom(Math.max(minZoom(), zoom / 1.25f), getWidth() / 2f, getHeight() / 2f);
+                return true;
+            case KeyEvent.KEYCODE_0:
+                if (!ctrl) return false;
+                fitPage();
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private void smoothScroll(float dx, float dy) {
+        if (zoomAnim != null) zoomAnim.cancel();
+        int fromX = Math.round(sx), fromY = Math.round(sy);
+        int toX = Math.round(Math.max(0, Math.min(maxScrollX(), sx + dx)));
+        int toY = Math.round(Math.max(0, Math.min(maxScrollY(), sy + dy)));
+        scroller.forceFinished(true);
+        scroller.startScroll(fromX, fromY, toX - fromX, toY - fromY, 220);
+        flinging = true;
+        postInvalidateOnAnimation();
     }
 
     // ---- touch ----------------------------------------------------------------------
@@ -974,6 +1132,7 @@ public final class PdfView extends View {
                 break;
             case MotionEvent.ACTION_UP:
                 if (!multi) commitStroke();
+                else snapToFitIfClose();
                 commitErase();
                 strokePage = -1;
                 strokeN = 0;
@@ -1103,7 +1262,10 @@ public final class PdfView extends View {
         for (int i = 0; i < n; i++) span += (float) Math.hypot(e.getX(i) - fx, e.getY(i) - fy);
         span = n > 1 ? span / n : 0;
         scrollByPx(lastFx - fx, lastFy - fy);
-        if (lastSpan > 0 && span > 0) zoomAround(fx, fy, zoom * span / lastSpan);
+        if (lastSpan > 0 && span > 0 && Math.abs(span / lastSpan - 1f) > 0.001f) {
+            fitMode = false;
+            zoomAround(fx, fy, zoom * span / lastSpan);
+        }
         lastFx = fx;
         lastFy = fy;
         lastSpan = span;

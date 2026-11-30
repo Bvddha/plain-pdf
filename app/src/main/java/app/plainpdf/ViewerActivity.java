@@ -6,7 +6,6 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.graphics.Bitmap;
-import android.graphics.Insets;
 import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -15,11 +14,10 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
@@ -30,8 +28,6 @@ import android.widget.PopupMenu;
 import android.widget.PopupWindow;
 import android.widget.TextView;
 import android.widget.Toast;
-import android.window.OnBackInvokedCallback;
-import android.window.OnBackInvokedDispatcher;
 
 import java.io.File;
 import java.util.Collections;
@@ -47,6 +43,7 @@ public final class ViewerActivity extends Activity implements PdfView.Host, Sess
     private static final int MENU_ROTATE = 4;
     private static final int MENU_DELETE = 5;
     private static final int MENU_UNDO = 6;
+    private static final int MENU_FIT = 7;
 
     private Session s;
     private PdfView pdf;
@@ -70,8 +67,7 @@ public final class ViewerActivity extends Activity implements PdfView.Host, Sess
     private final Runnable hideHint = () -> hint.animate().alpha(0f).setDuration(200)
             .withEndAction(() -> hint.setVisibility(View.GONE)).start();
 
-    private OnBackInvokedCallback backCallback;
-    private boolean backRegistered;
+    private Compat.BackHandler backHandler;
 
     /** Kept across screen changes instead of reloading. */
     private static final class Retained {
@@ -91,7 +87,7 @@ public final class ViewerActivity extends Activity implements PdfView.Host, Sess
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setDecorFitsSystemWindows(false);
+        Compat.edgeToEdge(getWindow());
         setContentView(R.layout.activity_viewer);
         dp = getResources().getDisplayMetrics().density;
         Fonts.init(this);
@@ -185,12 +181,11 @@ public final class ViewerActivity extends Activity implements PdfView.Host, Sess
         redo.setOnClickListener(v -> undoRedo(false));
         // Long-press tooltips for the icon buttons.
         for (View v : new View[]{toolPen, toolHighlight, toolText, toolEraser, styleButton, undo, redo, more}) {
-            v.setTooltipText(v.getContentDescription());
+            Compat.setTooltip(v, v.getContentDescription());
         }
 
         root.setOnApplyWindowInsetsListener((v, insets) -> {
-            Insets bars = insets.getInsetsIgnoringVisibility(
-                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            Compat.Bars bars = Compat.stableInsets(insets);
             insetTop = bars.top;
             insetBottom = bars.bottom;
             insetLeft = bars.left;
@@ -201,10 +196,10 @@ public final class ViewerActivity extends Activity implements PdfView.Host, Sess
             messageBox.setPadding(insetLeft + Math.round(32 * dp), 0, insetRight + Math.round(32 * dp), 0);
             if (chromeHidden) topBar.setTranslationY(-(insetTop + 56 * dp));
             updatePadding();
-            return WindowInsets.CONSUMED;
+            return Compat.consumed(insets);
         });
 
-        backCallback = this::onBack;
+        if (Build.VERSION.SDK_INT >= 33) backHandler = new Compat.BackHandler(this::onBack);
     }
 
     @Override
@@ -271,9 +266,6 @@ public final class ViewerActivity extends Activity implements PdfView.Host, Sess
             case RenderWorker.FAIL_WRONG_PASSWORD:
                 askPassword(true);
                 break;
-            case RenderWorker.FAIL_PASSWORD_UNSUPPORTED:
-                showMessage(getString(R.string.err_password_unsupported));
-                break;
             default:
                 showMessage(getString(R.string.err_open));
                 break;
@@ -338,15 +330,7 @@ public final class ViewerActivity extends Activity implements PdfView.Host, Sess
         float ty = chromeHidden ? -(insetTop + 56 * dp) : 0;
         if (animate) topBar.animate().translationY(ty).setDuration(180).start();
         else topBar.setTranslationY(ty);
-        WindowInsetsController c = getWindow().getInsetsController();
-        if (c != null) {
-            if (chromeHidden) {
-                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                c.hide(WindowInsets.Type.systemBars());
-            } else {
-                c.show(WindowInsets.Type.systemBars());
-            }
-        }
+        Compat.setSystemBarsHidden(getWindow(), chromeHidden);
     }
 
     // ---- editing ----------------------------------------------------------------------------
@@ -528,6 +512,7 @@ public final class ViewerActivity extends Activity implements PdfView.Host, Sess
         PopupMenu m = new PopupMenu(this, more);
         Menu menu = m.getMenu();
         if (!editing && s.doc.canUndo()) menu.add(0, MENU_UNDO, 0, R.string.undo);
+        menu.add(0, MENU_FIT, 1, R.string.fit_page);
         menu.add(0, MENU_SAVE_COPY, 1, R.string.save_copy);
         menu.add(0, MENU_SHARE, 2, R.string.share);
         menu.add(0, MENU_GOTO, 3, R.string.go_to_page);
@@ -550,6 +535,9 @@ public final class ViewerActivity extends Activity implements PdfView.Host, Sess
                 case MENU_ROTATE:
                     rotateCurrent();
                     return true;
+                case MENU_FIT:
+                    pdf.fitPage();
+                    return true;
                 case MENU_DELETE:
                     deleteCurrent();
                     return true;
@@ -558,6 +546,13 @@ public final class ViewerActivity extends Activity implements PdfView.Host, Sess
             }
         });
         m.show();
+    }
+
+    /** Keyboard (tablets, Chromebooks, Samsung DeX): page keys, arrows, Ctrl +/-/0. */
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (isOpen() && pdf.handleKey(keyCode, event)) return true;
+        return super.onKeyDown(keyCode, event);
     }
 
     @Override
@@ -763,16 +758,7 @@ public final class ViewerActivity extends Activity implements PdfView.Host, Sess
     }
 
     private void updateBackCallback() {
-        if (Build.VERSION.SDK_INT < 33) return;
-        boolean need = needsBackHandling();
-        OnBackInvokedDispatcher d = getOnBackInvokedDispatcher();
-        if (need && !backRegistered) {
-            d.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback);
-            backRegistered = true;
-        } else if (!need && backRegistered) {
-            d.unregisterOnBackInvokedCallback(backCallback);
-            backRegistered = false;
-        }
+        if (backHandler != null) backHandler.setEnabled(this, needsBackHandling());
     }
 
     private void onBack() {

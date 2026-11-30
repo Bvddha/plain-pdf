@@ -1,6 +1,8 @@
 package app.plainpdf;
 
+import android.annotation.TargetApi;
 import android.content.ContentResolver;
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Matrix;
@@ -17,6 +19,10 @@ import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
 import android.util.Log;
+
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
+import com.tom_roush.pdfbox.pdmodel.PDDocument;
+import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException;
 
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -39,7 +45,6 @@ final class RenderWorker implements Runnable {
     static final int FAIL_IO = 1;
     static final int FAIL_PASSWORD = 2;
     static final int FAIL_WRONG_PASSWORD = 3;
-    static final int FAIL_PASSWORD_UNSUPPORTED = 4;
 
     /** Results, always delivered on the main thread. */
     interface Callback {
@@ -82,6 +87,7 @@ final class RenderWorker implements Runnable {
         }
     }
 
+    private final Context context;
     private final ContentResolver resolver;
     private final File workDir;
     private final Callback callback;
@@ -105,8 +111,9 @@ final class RenderWorker implements Runnable {
     private Object renderParams;
     private volatile File localCopy;
 
-    RenderWorker(ContentResolver resolver, File workDir, Callback callback) {
-        this.resolver = resolver;
+    RenderWorker(Context context, File workDir, Callback callback) {
+        this.context = context.getApplicationContext();
+        this.resolver = this.context.getContentResolver();
         this.workDir = workDir;
         this.callback = callback;
         Thread t = new Thread(this, "pdf-render");
@@ -216,7 +223,18 @@ final class RenderWorker implements Runnable {
         closeRenderer();
         ParcelFileDescriptor pfd = null;
         try {
-            if (localCopy != null) {
+            if (pw != null && Build.VERSION.SDK_INT < 35) {
+                // Android's engine can't take a password before Android 15: unlock a
+                // private copy for viewing. Saving still uses the protected original.
+                if (localCopy == null) {
+                    File copy = new File(workDir, "source.pdf");
+                    FileUtil.copy(resolver, uri, copy);
+                    localCopy = copy;
+                }
+                File view = new File(workDir, "view.pdf");
+                unlockCopy(context, localCopy, pw, view);
+                pfd = ParcelFileDescriptor.open(view, ParcelFileDescriptor.MODE_READ_ONLY);
+            } else if (localCopy != null) {
                 pfd = ParcelFileDescriptor.open(localCopy, ParcelFileDescriptor.MODE_READ_ONLY);
             } else {
                 pfd = resolver.openFileDescriptor(uri, "r");
@@ -257,9 +275,12 @@ final class RenderWorker implements Runnable {
         } catch (SecurityException e) {
             closeQuietly(pfd);
             closeRenderer();
-            final int reason = Build.VERSION.SDK_INT < 35 ? FAIL_PASSWORD_UNSUPPORTED
-                    : pw == null ? FAIL_PASSWORD : FAIL_WRONG_PASSWORD;
+            final int reason = pw == null ? FAIL_PASSWORD : FAIL_WRONG_PASSWORD;
             post(() -> callback.onOpenFailed(reason));
+        } catch (InvalidPasswordException e) {
+            closeQuietly(pfd);
+            closeRenderer();
+            post(() -> callback.onOpenFailed(FAIL_WRONG_PASSWORD));
         } catch (Throwable e) {
             Log.w(TAG, "open failed", e);
             closeQuietly(pfd);
@@ -270,9 +291,7 @@ final class RenderWorker implements Runnable {
 
     private PdfRenderer create(ParcelFileDescriptor pfd, String pw) throws IOException {
         try {
-            if (pw != null && Build.VERSION.SDK_INT >= 35) {
-                return new PdfRenderer(pfd, new LoadParams.Builder().setPassword(pw).build());
-            }
+            if (pw != null && Build.VERSION.SDK_INT >= 35) return Api35.open(pfd, pw);
             return new PdfRenderer(pfd);
         } catch (IOException | RuntimeException e) {
             closeQuietly(pfd);
@@ -335,14 +354,8 @@ final class RenderWorker implements Runnable {
     private void renderInto(PdfRenderer.Page p, Bitmap bmp, Matrix m) {
         if (Build.VERSION.SDK_INT >= 35) {
             try {
-                if (renderParams == null) {
-                    // Also show highlights and notes that other apps added.
-                    renderParams = new RenderParams.Builder(RenderParams.RENDER_MODE_FOR_DISPLAY)
-                            .setRenderFlags(RenderParams.FLAG_RENDER_HIGHLIGHT_ANNOTATIONS
-                                    | RenderParams.FLAG_RENDER_TEXT_ANNOTATIONS)
-                            .build();
-                }
-                p.render(bmp, null, m, (RenderParams) renderParams);
+                if (renderParams == null) renderParams = Api35.displayParams();
+                Api35.render(p, bmp, m, renderParams);
                 return;
             } catch (RuntimeException | LinkageError e) {
                 Log.w(TAG, "render with params failed, falling back", e);
@@ -382,6 +395,35 @@ final class RenderWorker implements Runnable {
         main.post(() -> {
             if (!closed) r.run();
         });
+    }
+
+    /** Writes an unprotected copy of a password-protected PDF (kept in the app's private cache). */
+    static void unlockCopy(Context context, File protectedFile, String pw, File out) throws IOException {
+        PDFBoxResourceLoader.init(context.getApplicationContext());
+        try (PDDocument d = PDDocument.load(protectedFile, pw)) {
+            d.setAllSecurityToBeRemoved(true);
+            d.save(out);
+        }
+    }
+
+    /** Android 15+ only; kept separate so older versions never load these classes. */
+    @TargetApi(35)
+    private static final class Api35 {
+        static PdfRenderer open(ParcelFileDescriptor pfd, String pw) throws IOException {
+            return new PdfRenderer(pfd, new LoadParams.Builder().setPassword(pw).build());
+        }
+
+        /** Also shows highlights and notes that other apps added. */
+        static Object displayParams() {
+            return new RenderParams.Builder(RenderParams.RENDER_MODE_FOR_DISPLAY)
+                    .setRenderFlags(RenderParams.FLAG_RENDER_HIGHLIGHT_ANNOTATIONS
+                            | RenderParams.FLAG_RENDER_TEXT_ANNOTATIONS)
+                    .build();
+        }
+
+        static void render(PdfRenderer.Page p, Bitmap bmp, Matrix m, Object params) {
+            p.render(bmp, null, m, (RenderParams) params);
+        }
     }
 
     static boolean isSeekable(ParcelFileDescriptor pfd) {

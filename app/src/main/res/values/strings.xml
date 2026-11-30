@@ -11,9 +11,13 @@
     <string name="today">Today</string>
     <string name="yesterday">Yesterday</string>
     <string name="default_title">Make Plain PDF your default</string>
-    <string name="default_none">Open any PDF from My Files, pick &lt;b&gt;Plain PDF&lt;/b&gt;, then tap &lt;b&gt;Always&lt;/b&gt;. After that, every PDF opens here automatically.</string>
-    <string name="default_other">PDFs currently open in &lt;b&gt;%1$s&lt;/b&gt;. To switch: tap the button below, then &lt;b&gt;Set as default&lt;/b&gt; → &lt;b&gt;Clear defaults&lt;/b&gt;. Next time you open a PDF, pick &lt;b&gt;Plain PDF&lt;/b&gt; → &lt;b&gt;Always&lt;/b&gt;.</string>
-    <string name="default_open_files">Open My Files</string>
+    <string name="default_none">Open any PDF from %1$s, pick &lt;b&gt;Plain PDF&lt;/b&gt;, then tap &lt;b&gt;Always&lt;/b&gt;. After that, every PDF opens here automatically.</string>
+    <string name="your_file_manager">your file manager</string>
+    <string name="default_other">PDFs currently open in &lt;b&gt;%1$s&lt;/b&gt;. To switch: tap the button below, then %2$s. Next time you open a PDF, pick &lt;b&gt;Plain PDF&lt;/b&gt; → &lt;b&gt;Always&lt;/b&gt;.</string>
+    <string name="clear_steps_samsung">&lt;b&gt;Set as default&lt;/b&gt; → &lt;b&gt;Clear defaults&lt;/b&gt;</string>
+    <string name="clear_steps_other">&lt;b&gt;Open by default&lt;/b&gt; → &lt;b&gt;Clear defaults&lt;/b&gt;</string>
+    <string name="default_open_files">Open my files</string>
+    <string name="default_open_named">Open %1$s</string>
     <string name="default_open_settings">Open %1$s settings</string>
     <string name="default_is_us">✓ Plain PDF is your default PDF app</string>
     <string name="cant_open_files">Couldn\'t find a file manager. Open a PDF from any app and choose Plain PDF.</string>
@@ -30,6 +34,7 @@
     <string name="save_copy">Save a copy</string>
     <string name="share">Share</string>
     <string name="go_to_page">Go to page</string>
+    <string name="fit_page">Fit page to screen</string>
     <string name="rotate_page">Rotate this page</string>
     <string name="delete_page">Delete this page</string>
     <string name="undo">Undo</string>
@@ -66,7 +71,6 @@
     <string name="close">Close</string>
     <string name="err_no_file">No PDF to show.</string>
     <string name="err_open">Couldn\'t open this file. It may be damaged, not a PDF, or no longer available.</string>
-    <string name="err_password_unsupported">This PDF is password protected. Opening protected PDFs needs Android 15 or newer.</string>
     <string name="removed_password">Saved. Note: the password protection was removed.</string>
     <string name="edited_suffix">(edited)</string>
 </resources>

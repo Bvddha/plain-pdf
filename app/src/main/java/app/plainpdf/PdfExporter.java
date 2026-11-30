@@ -8,6 +8,9 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument;
 import com.tom_roush.pdfbox.pdmodel.PDPage;
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream;
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle;
+import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission;
+import com.tom_roush.pdfbox.pdmodel.encryption.PDEncryption;
+import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy;
 import com.tom_roush.pdfbox.pdmodel.font.PDType0Font;
 import com.tom_roush.pdfbox.pdmodel.graphics.blend.BlendMode;
 import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState;
@@ -16,6 +19,7 @@ import com.tom_roush.pdfbox.util.Matrix;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.security.SecureRandom;
 import java.util.List;
 
 /**
@@ -51,6 +55,7 @@ final class PdfExporter {
                 if (!edits.isKept(i)) pd.removePage(i);
             }
             try {
+                if (pd.isEncrypted()) keepProtection(pd, password);
                 pd.save(out);
                 return false;
             } catch (IOException | RuntimeException e) {
@@ -61,6 +66,33 @@ final class PdfExporter {
                 return true;
             }
         }
+    }
+
+    /**
+     * Re-applies the file's password protection so the saved file needs the same
+     * password to open, with the same restrictions. We only know the password that
+     * was typed: if it was the "open" password it stays that; if it was the owner
+     * password, it's used for both.
+     */
+    private static void keepProtection(PDDocument pd, String password) throws IOException {
+        PDEncryption enc = pd.getEncryption();
+        String typed = password == null ? "" : password;
+        boolean wasOwner = pd.getCurrentAccessPermission().isOwnerPermission() && !typed.isEmpty();
+        String owner = wasOwner ? typed : randomPassword();
+        AccessPermission perms = new AccessPermission(enc != null ? enc.getPermissions() : -4);
+        StandardProtectionPolicy policy = new StandardProtectionPolicy(owner, typed, perms);
+        int bits = enc != null ? enc.getLength() : 128;
+        policy.setEncryptionKeyLength(bits >= 256 ? 256 : 128);
+        policy.setPreferAES(true);
+        pd.protect(policy);
+    }
+
+    private static String randomPassword() {
+        byte[] b = new byte[24];
+        new SecureRandom().nextBytes(b);
+        StringBuilder sb = new StringBuilder();
+        for (byte x : b) sb.append(String.format("%02x", x));
+        return sb.toString();
     }
 
     /** Rotation the way PDF viewers (and Android's renderer) interpret it. */
